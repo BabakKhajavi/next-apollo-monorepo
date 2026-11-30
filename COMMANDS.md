@@ -654,3 +654,12 @@ cp <lighthouse-devtools-screenshot> docs/screenshots/dashboard.png
 ```
 
 User-supplied screenshot of the deployed dashboard (CloudFront URL), added so README shows the running app instead of only text description.
+
+### Add AppSync → Apollo cache diagram
+
+```sh
+# created docs/diagrams/appsync-apollo-cache-flow.html (hand-written, same style as other diagrams)
+open docs/diagrams/appsync-apollo-cache-flow.html
+```
+
+Diagram of the web-side realtime path: component mount → `useAppSyncEventsSubscription` → WebSocket subscribe, then event push → `cache.modify` → `useSuspenseQuery` re-render with no GraphQL request. README needed no change (it already points at `docs/diagrams/`).

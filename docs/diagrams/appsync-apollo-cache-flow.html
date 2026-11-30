@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>AppSync to Apollo Cache Flow</title>
+<style>
+:root{--bg:#f7f6f3;--surface:#fff;--ink:#1b1d1f;--muted:#6b7074;--line:#d8d5cf;--accent:#2f6f4f;--accent-soft:#e3efe8;--warn:#b5752c;--warn-soft:#f4e8d8;--font-display:'Space Grotesk',ui-sans-serif,sans-serif;--font-body:'Inter',ui-sans-serif,sans-serif;--font-mono:'JetBrains Mono',ui-monospace,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15171a;--surface:#1d2023;--ink:#eceae6;--muted:#9a9fa3;--line:#32363a;--accent:#5fb98a;--accent-soft:#1e2e26;--warn:#e0a25a;--warn-soft:#352a1b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#15171a;--surface:#1d2023;--ink:#eceae6;--muted:#9a9fa3;--line:#32363a;--accent:#5fb98a;--accent-soft:#1e2e26;--warn:#e0a25a;--warn-soft:#352a1b;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font-body);padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:980px;margin:auto;padding-block:40px 64px}h1{font:600 clamp(22px,3vw,28px) var(--font-display);margin:0 0 28px}h2{font:600 16px var(--font-display);margin:0 0 15px}
+figure{margin:0 0 36px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:22px 16px 18px;overflow-x:auto}.canvas{min-width:820px}svg{width:100%;height:auto;display:block}text{font:11px var(--font-mono);fill:currentColor}.title{font:600 13px var(--font-display)}.lbl{font:11.5px var(--font-body);fill:var(--muted)}.edge{stroke:currentColor;fill:none;stroke-width:1.2}.muted-edge{stroke:var(--muted);fill:none;stroke-width:1.1;stroke-dasharray:4 4}.box{stroke:var(--muted);fill:none;opacity:.65}.accent{stroke:var(--accent);fill:var(--accent-soft)}.warn{stroke:var(--warn);fill:var(--warn-soft)}.dash{stroke:var(--muted);fill:none;stroke-dasharray:4 4}figcaption{font-size:13px;color:var(--muted);margin-top:10px;padding-inline:8px}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap">
+</head>
+<body>
+<div class="wrap">
+  <h1>AppSync to Apollo Cache Flow</h1>
+
+  <h2>1. Subscribe when the component mounts</h2>
+  <figure>
+    <div class="canvas"><svg viewBox="0 0 940 130" role="img" aria-label="On mount, WorkflowHeader calls useWorkflowLiveUpdates, which calls useAppSyncEventsSubscription, which calls AppSyncEventsClient.subscribe, which opens the shared WebSocket and subscribes to the workflow channel on AppSync Events">
+      <defs><marker id="arrow-sub" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="currentColor"/></marker></defs>
+      <rect class="box" x="10" y="34" width="150" height="62" rx="8"/><text class="title" x="85" y="59" text-anchor="middle">1 WorkflowHeader</text><text class="lbl" x="85" y="77" text-anchor="middle">mounts</text>
+      <rect class="box" x="200" y="34" width="150" height="62" rx="8"/><text class="title" x="275" y="59" text-anchor="middle">2 useWorkflow</text><text class="lbl" x="275" y="77" text-anchor="middle">LiveUpdates(id)</text>
+      <rect class="box" x="390" y="34" width="150" height="62" rx="8"/><text class="title" x="465" y="59" text-anchor="middle">3 useAppSync</text><text class="lbl" x="465" y="77" text-anchor="middle">EventsSubscription</text>
+      <rect class="box" x="580" y="34" width="150" height="62" rx="8"/><text class="title" x="655" y="59" text-anchor="middle">4 client.subscribe</text><text class="lbl" x="655" y="77" text-anchor="middle">ensureConnected()</text>
+      <rect class="accent" x="770" y="34" width="160" height="62" rx="8"/><text class="title" x="850" y="59" text-anchor="middle">5 AppSync Events</text><text class="lbl" x="850" y="77" text-anchor="middle">/workflow-updates/{id}</text>
+      <path class="edge" d="M160 65H196" marker-end="url(#arrow-sub)"/><path class="edge" d="M350 65H386" marker-end="url(#arrow-sub)"/><path class="edge" d="M540 65H576" marker-end="url(#arrow-sub)"/><path class="edge" d="M730 65H766" marker-end="url(#arrow-sub)"/>
+      <text class="lbl" x="750" y="22" text-anchor="middle">WebSocket · subscribe frame</text>
+    </svg></div>
+    <figcaption>useEffect subscribes once per channel; the WebSocket is a single shared connection.</figcaption>
+  </figure>
+
+  <h2>2. Event arrives and the UI updates</h2>
+  <figure>
+    <div class="canvas"><svg viewBox="0 0 940 270" role="img" aria-label="A worker publishes an event to AppSync Events, which pushes it over the WebSocket to the client message listener, which runs the hook callback that calls cache.modify on the Workflow entry in the Apollo cache; cache watchers notify useSuspenseQuery, which re-renders WorkflowHeader. No GraphQL request is made.">
+      <defs><marker id="arrow-evt" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="currentColor"/></marker></defs>
+      <rect class="warn" x="10" y="38" width="150" height="62" rx="8"/><text class="title" x="85" y="63" text-anchor="middle">1 ai-worker</text><text class="lbl" x="85" y="81" text-anchor="middle">publishEvent()</text>
+      <rect class="accent" x="200" y="38" width="150" height="62" rx="8"/><text class="title" x="275" y="63" text-anchor="middle">2 AppSync Events</text><text class="lbl" x="275" y="81" text-anchor="middle">channel push</text>
+      <rect class="box" x="390" y="38" width="150" height="62" rx="8"/><text class="title" x="465" y="63" text-anchor="middle">3 WebSocket</text><text class="lbl" x="465" y="81" text-anchor="middle">message type: "data"</text>
+      <rect class="box" x="580" y="38" width="150" height="62" rx="8"/><text class="title" x="655" y="63" text-anchor="middle">4 onEvent(event)</text><text class="lbl" x="655" y="81" text-anchor="middle">in useLiveUpdates</text>
+      <rect class="accent" x="770" y="38" width="160" height="62" rx="8"/><text class="title" x="850" y="63" text-anchor="middle">5 cache.modify</text><text class="lbl" x="850" y="81" text-anchor="middle">Workflow:{id}.status</text>
+      <path class="edge" d="M160 69H196" marker-end="url(#arrow-evt)"/><path class="edge" d="M350 69H386" marker-end="url(#arrow-evt)"/><path class="edge" d="M540 69H576" marker-end="url(#arrow-evt)"/><path class="edge" d="M730 69H766" marker-end="url(#arrow-evt)"/>
+      <text class="lbl" x="180" y="26" text-anchor="middle">POST /event</text>
+
+      <rect class="accent" x="770" y="156" width="160" height="62" rx="8"/><text class="title" x="850" y="181" text-anchor="middle">6 Apollo cache</text><text class="lbl" x="850" y="199" text-anchor="middle">broadcastWatches()</text>
+      <rect class="box" x="580" y="156" width="150" height="62" rx="8"/><text class="title" x="655" y="181" text-anchor="middle">7 useSuspenseQuery</text><text class="lbl" x="655" y="199" text-anchor="middle">watcher fires</text>
+      <rect class="box" x="390" y="156" width="150" height="62" rx="8"/><text class="title" x="465" y="181" text-anchor="middle">8 WorkflowHeader</text><text class="lbl" x="465" y="199" text-anchor="middle">re-renders</text>
+      <path class="edge" d="M850 100V152" marker-end="url(#arrow-evt)"/>
+      <path class="edge" d="M770 187H734" marker-end="url(#arrow-evt)"/><path class="edge" d="M580 187H544" marker-end="url(#arrow-evt)"/>
+
+      <rect class="dash" x="10" y="156" width="340" height="62" rx="8"/><text class="title" x="180" y="181" text-anchor="middle">No GraphQL request</text><text class="lbl" x="180" y="199" text-anchor="middle">cache-first read, all fields present</text>
+      <path class="muted-edge" d="M386 187H354" marker-end="url(#arrow-evt)"/>
+    </svg></div>
+    <figcaption>Steps 1–5 are push; steps 6–8 are Apollo's own watcher broadcast. Execution events follow the same path via useExecutionLiveUpdates.</figcaption>
+  </figure>
+</div>
+</body>
+</html>
