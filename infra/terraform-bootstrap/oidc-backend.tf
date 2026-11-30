@@ -34,7 +34,13 @@ data "aws_iam_policy_document" "github_plan_assume_role" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${local.github_repo}:pull_request"]
+      # pull_request: PR-triggered plans. ref:refs/heads/*: manual
+      # workflow_dispatch runs, whose `sub` is the branch ref instead —
+      # safe to allow on any branch since this role is read-only.
+      values = [
+        "repo:${local.github_repo}:pull_request",
+        "repo:${local.github_repo}:ref:refs/heads/*",
+      ]
     }
   }
 }
@@ -66,7 +72,14 @@ data "aws_iam_policy_document" "github_apply_assume_role" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${local.github_repo}:ref:refs/heads/main"]
+      # Apply jobs declare `environment: production`, and GitHub then
+      # issues `sub` as ...:environment:production instead of the branch
+      # ref — so the ref:main entry alone never matches. Restrict which
+      # branches may deploy via the environment's deployment-branch rule.
+      values = [
+        "repo:${local.github_repo}:ref:refs/heads/main",
+        "repo:${local.github_repo}:environment:production",
+      ]
     }
   }
 }

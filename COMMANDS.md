@@ -654,3 +654,13 @@ cp <lighthouse-devtools-screenshot> docs/screenshots/dashboard.png
 ```
 
 User-supplied screenshot of the deployed dashboard (CloudFront URL), added so README shows the running app instead of only text description.
+
+### Fix GitHub Actions OIDC trust for Terraform plan/apply roles
+
+```sh
+# edited infra/terraform-bootstrap/oidc-backend.tf (github_plan_assume_role, github_apply_assume_role)
+pnpm run tf:bootstrap:plan
+pnpm run tf:bootstrap:apply
+```
+
+Manual (`workflow_dispatch`) plan runs failed with "Not authorized to perform sts:AssumeRoleWithWebIdentity": the plan roles only trusted `sub=...:pull_request`, but a dispatched run sends `...:ref:refs/heads/<branch>`. Added `ref:refs/heads/*` (read-only role). The apply roles only trusted `ref:refs/heads/main`, but apply jobs use `environment: production`, which makes GitHub send `...:environment:production` — added that. Covers both backend and web roles since they share these two trust documents; restrict deploy branches via the `production` environment's deployment-branch rule.
