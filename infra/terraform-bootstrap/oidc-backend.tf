@@ -55,6 +55,22 @@ resource "aws_iam_role_policy_attachment" "github_terraform_plan_readonly" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
+# `terraform plan` still acquires the S3 state lock (a *.tflock object next
+# to the state), which needs write access. Scoped to lock files only, so the
+# plan roles can never modify the state itself.
+data "aws_iam_policy_document" "github_terraform_plan_lock" {
+  statement {
+    actions   = ["s3:PutObject", "s3:DeleteObject"]
+    resources = ["${aws_s3_bucket.terraform_state.arn}/*.tflock"]
+  }
+}
+
+resource "aws_iam_role_policy" "github_terraform_plan_lock" {
+  name   = "terraform-state-lock"
+  role   = aws_iam_role.github_terraform_plan.id
+  policy = data.aws_iam_policy_document.github_terraform_plan_lock.json
+}
+
 # --- terraform apply (push to main only) ----------------------------------
 
 data "aws_iam_policy_document" "github_apply_assume_role" {

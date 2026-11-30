@@ -15,6 +15,13 @@ resource "aws_iam_role_policy_attachment" "github_terraform_web_plan_readonly" {
   policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
 }
 
+# State lock write (*.tflock only) — see oidc-backend.tf.
+resource "aws_iam_role_policy" "github_terraform_web_plan_lock" {
+  name   = "terraform-state-lock"
+  role   = aws_iam_role.github_terraform_web_plan.id
+  policy = data.aws_iam_policy_document.github_terraform_plan_lock.json
+}
+
 # --- terraform apply (push to main only) ----------------------------------
 
 resource "aws_iam_role" "github_terraform_web_apply" {

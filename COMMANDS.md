@@ -735,3 +735,11 @@ pnpm run tf:bootstrap:apply
 ```
 
 Manual (`workflow_dispatch`) plan runs failed with "Not authorized to perform sts:AssumeRoleWithWebIdentity": the plan roles only trusted `sub=...:pull_request`, but a dispatched run sends `...:ref:refs/heads/<branch>`. Added `ref:refs/heads/*` (read-only role). The apply roles only trusted `ref:refs/heads/main`, but apply jobs use `environment: production`, which makes GitHub send `...:environment:production` — added that. Covers both backend and web roles since they share these two trust documents; restrict deploy branches via the `production` environment's deployment-branch rule.
+
+### Let plan roles take the Terraform S3 state lock
+
+```sh
+pnpm run tf:bootstrap:apply
+```
+
+After the OIDC fix, `terraform plan` in CI failed with `AccessDenied: s3:PutObject on .../web/terraform.tfstate.tflock`: plan roles only had `ReadOnlyAccess`, but plan still writes the lock object. Added an inline `terraform-state-lock` policy (`s3:PutObject`/`s3:DeleteObject` on `*.tflock` only) to both plan roles; state files stay read-only.
