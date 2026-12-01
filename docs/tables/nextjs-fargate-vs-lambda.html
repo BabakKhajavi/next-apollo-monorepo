@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Next.js Hosting on AWS | Fargate vs. Lambda</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, sans-serif;
+      --line: light-dark(#d8d5cf, #44484c);
+      --heading: light-dark(#e3efe8, #203b30);
+      --stripe: light-dark(#f7f6f3, #222427);
+    }
+    body { margin: 0; line-height: 1.55; }
+    main { max-width: 75rem; margin: auto; padding: 2rem 1rem; }
+    h1 { line-height: 1.2; }
+    h2 { font-size: 1.25rem; margin-top: 2rem; }
+    .table-scroll { overflow-x: auto; }
+    .table-scroll:focus-visible { outline: 2px solid currentColor; }
+    table { width: 100%; min-width: 52rem; border-collapse: collapse; }
+    th, td { border: 1px solid var(--line); padding: .75rem; text-align: left; vertical-align: top; }
+    thead { background: var(--heading); }
+    tbody tr:nth-child(even) { background: var(--stripe); }
+    tbody th { width: 15%; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Next.js Hosting on AWS</h1>
+    <p>The POC runs the standalone Next.js server on ECS Fargate behind an Application Load Balancer (ALB). CloudFront serves static files from S3 and routes dynamic requests to the ALB. One running task keeps the Node.js process warm for server-side rendering (SSR) and React Server Component (RSC) requests. GraphQL latency, traffic spikes, and deployments still affect response times.</p>
+
+    <h2 id="comparison-heading">ECS Fargate vs. AWS Lambda</h2>
+    <div class="table-scroll" role="region" aria-labelledby="comparison-heading" tabindex="0">
+      <table aria-labelledby="comparison-heading">
+        <thead>
+          <tr>
+            <th scope="col">Decision factor</th>
+            <th scope="col">ECS Fargate in the POC</th>
+            <th scope="col">Standard AWS Lambda</th>
+            <th scope="col">Impact on the Next.js app</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">SSR and RSC latency</th>
+            <td>A minimum of one task keeps the server running between requests.</td>
+            <td>On-demand invocations can encounter cold starts. Provisioned Concurrency pre-initializes capacity for an additional charge.</td>
+            <td>A healthy Fargate task can start rendering immediately after an idle period. Both options still depend on GraphQL latency.</td>
+          </tr>
+          <tr>
+            <th scope="row">Deployment</th>
+            <td>The Docker image runs Next.js standalone as a standard Node.js HTTP server behind the ALB.</td>
+            <td>The standalone server needs an HTTP adapter, or the app needs Lambda-specific packaging.</td>
+            <td>Fargate lets the team test the same server image locally and deploy it to AWS.</td>
+          </tr>
+          <tr>
+            <th scope="row">Response streaming</th>
+            <td>The Node.js server streams over HTTP. Verify that chunks reach the browser through the ALB and CloudFront.</td>
+            <td>Streaming requires a compatible invocation path. Lambda synchronous responses support up to 6 MB buffered or 200 MB streamed, and front-door limits can also apply.</td>
+            <td>Fargate uses the standard Next.js HTTP path for incremental rendering. Both paths need end-to-end testing.</td>
+          </tr>
+          <tr>
+            <th scope="row">Request concurrency</th>
+            <td>A task can overlap multiple requests while it waits on GraphQL or other I/O. CPU-heavy renders reduce per-task throughput.</td>
+            <td>Standard Lambda uses one execution environment per concurrent invocation.</td>
+            <td>At 350 requests per second (RPS) and 300 ms average duration, expect about 105 in-flight requests on average. That is about 105 concurrent Lambda invocations if each request invokes the function once. Task count depends on measured throughput at the latency target.</td>
+          </tr>
+          <tr>
+            <th scope="row">Traffic spikes</th>
+            <td>ECS adds tasks as load rises. Each task must start and pass health checks before serving traffic.</td>
+            <td>Lambda adds execution environments on demand within function and account quotas.</td>
+            <td>Lambda can suit sharp, unpredictable spikes. Fargate needs enough warm capacity for bursts that arrive before scale-out completes.</td>
+          </tr>
+          <tr>
+            <th scope="row">Cost</th>
+            <td>Running tasks incur CPU and memory charges during idle periods, plus ALB charges.</td>
+            <td>On-demand billing depends on invocation count, duration, and configured memory. Provisioned Concurrency adds a warm-capacity charge.</td>
+            <td>Lambda can cost less at low or intermittent volume. Fargate can be economical under sustained traffic. Compare using the full daily traffic profile.</td>
+          </tr>
+          <tr>
+            <th scope="row">Static assets</th>
+            <td>CloudFront caches <code>/_next/static/*</code> from S3. Dynamic responses go to the ALB with CloudFront caching disabled.</td>
+            <td>The same CloudFront and S3 setup can serve static assets with a Lambda origin for dynamic requests.</td>
+            <td>Size the compute layer using dynamic origin RPS. Static asset hits are handled separately.</td>
+          </tr>
+          <tr>
+            <th scope="row">Operations and availability</th>
+            <td>The team manages the container image, health checks, and scaling settings. The POC starts with one task.</td>
+            <td>AWS manages the execution fleet. The team manages the function configuration, HTTP integration, and quotas.</td>
+            <td>For production on Fargate, plan at least two tasks across Availability Zones and test the capacity available after a task failure.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Business-hours traffic scenario</h2>
+    <p>At the morning peak, an authenticated operations portal has 10,000 concurrent users opening work queues, searching records, and reviewing account details. If each user generates two dynamic requests per minute that reach Next.js, the origin receives about <strong>333 RPS</strong> (10,000 × 2 ÷ 60). Use <strong>350 RPS</strong> as the peak load-test target and <strong>1,000 RPS</strong> as a stress scenario. These are planning assumptions for the portal.</p>
+    <p>The POC defaults to <strong>1–3 tasks at 0.5 vCPU and 1 GiB each</strong>, with autoscaling targeting <strong>60% average CPU</strong>. Validate capacity with representative routes and GraphQL latency, tracking p95 response time, errors, and task CPU. <a href="../../infra/terraform-web/variables.tf">Task defaults</a> · <a href="../../infra/terraform-web/ecs.tf">Scaling policy</a> · <a href="../../infra/terraform-web/cloudfront.tf">CloudFront routing</a></p>
+    <p><a href="https://nextjs.org/docs/app/guides/self-hosting">Next.js self-hosting</a> · <a href="https://docs.aws.amazon.com/decision-guides/latest/fargate-or-lambda.html">AWS compute comparison</a> · <a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-concurrency.html">Lambda concurrency</a> · <a href="https://docs.aws.amazon.com/lambda/latest/dg/configuration-response-streaming.html">Lambda response streaming</a></p>
+  </main>
+</body>
+</html>
